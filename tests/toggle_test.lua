@@ -32,6 +32,13 @@ local function assert_false(val, msg)
   assert_true(not val, msg)
 end
 
+--- Upper bound for waiting on something the code under test schedules (a
+--- debounce timer, a deferred transition). `vim.wait` returns as soon as the
+--- condition holds, so this costs nothing when the run is fast; it only has to
+--- be long enough for a slow CI runner, where a few times the debounce was not
+--- (the 50 ms auto-transition waited 120 ms and failed on macOS).
+local WAIT_MS = 2000
+
 local function test(name, fn)
   local ok, err = pcall(fn)
   if not ok then
@@ -280,8 +287,8 @@ test("live rebuild fires after debounce when render is visible", function()
   vim.api.nvim_buf_set_lines(source, -1, -1, false, { "", "appended paragraph" })
   preview._schedule_live_rebuild(preview._toggle_sessions[source])
 
-  vim.wait(300, function()
-    return false
+  vim.wait(WAIT_MS, function()
+    return #vim.api.nvim_buf_get_lines(render_buf, 0, -1, false) > before_lines
   end)
 
   local after_lines = #vim.api.nvim_buf_get_lines(render_buf, 0, -1, false)
@@ -407,7 +414,7 @@ test("rapid edits coalesce into a single rebuild", function()
   end
 
   -- Wait for the debounce to fire (last edit + 150ms + slack)
-  vim.wait(300, function()
+  vim.wait(WAIT_MS, function()
     return rebuild_count > 0
   end)
   vim.wait(50, function()
@@ -473,9 +480,11 @@ test("live rebuild preserves render window topline", function()
   local edit_win = vim.api.nvim_get_current_win()
   vim.api.nvim_win_set_buf(edit_win, source)
   vim.api.nvim_buf_set_lines(source, 0, 0, false, { "prepended" })
-  preview._schedule_live_rebuild(preview._toggle_sessions[source])
-  vim.wait(300, function()
-    return false
+  local session = preview._toggle_sessions[source]
+  preview._schedule_live_rebuild(session)
+  -- The timer clears itself just before it rebuilds, in the same callback.
+  vim.wait(WAIT_MS, function()
+    return session._debounce_timer == nil
   end)
 
   local after = vim.api.nvim_win_call(render_win, function()
@@ -610,7 +619,7 @@ test("auto-transition to source swaps render → source after 50ms", function()
   assert_false(rendered == source, "should start on render")
 
   preview._schedule_auto_transition(source, "source")
-  vim.wait(120, function()
+  vim.wait(WAIT_MS, function()
     return vim.api.nvim_win_get_buf(win) == source
   end)
 
@@ -629,13 +638,13 @@ test("auto-transition to render swaps source → render after 50ms", function()
 
   preview.auto_on() -- render
   preview._schedule_auto_transition(source, "source")
-  vim.wait(120, function()
+  vim.wait(WAIT_MS, function()
     return vim.api.nvim_win_get_buf(win) == source
   end)
   assert_eq(vim.api.nvim_win_get_buf(win), source, "precondition: source")
 
   preview._schedule_auto_transition(source, "render")
-  vim.wait(120, function()
+  vim.wait(WAIT_MS, function()
     return vim.api.nvim_win_get_buf(win) ~= source
   end)
 
@@ -859,8 +868,8 @@ test("live update propagates to the split's render window", function()
   vim.api.nvim_buf_set_lines(source, -1, -1, false, { "", "appended paragraph" })
   preview._schedule_live_rebuild(preview._toggle_sessions[source])
 
-  vim.wait(300, function()
-    return false
+  vim.wait(WAIT_MS, function()
+    return #vim.api.nvim_buf_get_lines(render_buf, 0, -1, false) > before_lines
   end)
 
   local after_lines = #vim.api.nvim_buf_get_lines(render_buf, 0, -1, false)
