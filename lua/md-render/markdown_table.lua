@@ -73,14 +73,62 @@ local function parse_separator(line)
   return alignments
 end
 
---- Process a cell's text through markdown.render() for inline formatting
+--- Turn <br>, <br/> and <br /> (any case) into "\n".
+--- A table row is one source line, so GFM has no hard break inside a cell
+--- and <br> is how a cell gets its line breaks. Code spans are left alone,
+--- matching runs of backticks of the same length as CommonMark does, and so
+--- is a backslash-escaped "\<".
+---@param text string
+---@return string
+local function br_to_newline(text)
+  if not text:find "<[bB][rR]" then return text end
+  local out = {}
+  local i = 1
+  while i <= #text do
+    local ticks = text:match("^`+", i)
+    if ticks then
+      local close_s, close_e = text:find(ticks, i + #ticks, true)
+      -- The closing run must be exactly as long as the opening one
+      while close_s and text:sub(close_e + 1, close_e + 1) == "`" do
+        local run_end = select(2, text:find("^`+", close_s))
+        close_s, close_e = text:find(ticks, run_end + 1, true)
+      end
+      if close_s then
+        table.insert(out, text:sub(i, close_e))
+        i = close_e + 1
+      else
+        -- No closing run: the backticks are literal text
+        table.insert(out, ticks)
+        i = i + #ticks
+      end
+    elseif text:sub(i, i + 1) == "\\<" then
+      table.insert(out, "\\<")
+      i = i + 2
+    else
+      local br = text:match("^<[bB][rR]%s*/?>", i)
+      if br then
+        table.insert(out, "\n")
+        i = i + #br
+      else
+        table.insert(out, text:sub(i, i))
+        i = i + 1
+      end
+    end
+  end
+  return table.concat(out)
+end
+
+--- Process a cell's text through markdown.render() for inline formatting.
+--- The rendered text keeps a "\n" wherever the cell had a <br>; inline spans
+--- that cross it (**a<br>b**) are rendered as one span, and the row is split
+--- into lines when the table is laid out.
 ---@param text string
 ---@param repo_base_url? string
 ---@param autolinks? MdRender.Autolink[]
 ---@return MdRender.MarkdownTable.ParsedCell
 local function process_cell(text, repo_base_url, autolinks)
   local markdown = require "md-render.markdown"
-  local rendered, highlights, links = markdown.render(text, repo_base_url, autolinks)
+  local rendered, highlights, links = markdown.render(br_to_newline(text), repo_base_url, autolinks)
   return {
     text = rendered,
     highlights = highlights,
@@ -96,7 +144,7 @@ end
 ---@param text string
 ---@param max_display_width integer
 ---@return {text: string, byte_start: integer}[]
-local function wrap_cell_text(text, max_display_width)
+local function wrap_segment(text, max_display_width)
   if vim.api.nvim_strwidth(text) <= max_display_width then return { { text = text, byte_start = 0 } } end
 
   local wrapped_lines, line_starts = wrap_mod.wrap_words(text, max_display_width)
@@ -175,6 +223,48 @@ local function wrap_cell_text(text, max_display_width)
     end
   end
   return result
+end
+
+--- Split cell text at the "\n" left by <br> into lines, each with the byte
+--- offset where it starts in the cell text.
+---@param text string
+---@return {text: string, byte_start: integer}[]
+local function split_cell_lines(text)
+  local result = {}
+  local start = 1
+  while true do
+    local nl = text:find("\n", start, true)
+    table.insert(result, { text = text:sub(start, (nl or #text + 1) - 1), byte_start = start - 1 })
+    if not nl then break end
+    start = nl + 1
+  end
+  return result
+end
+
+--- Wrap cell text into lines fitting within max_display_width: break at
+--- each <br> first, then wrap each of those lines on its own.
+---@param text string
+---@param max_display_width integer
+---@return {text: string, byte_start: integer}[]
+local function wrap_cell_text(text, max_display_width)
+  local result = {}
+  for _, seg in ipairs(split_cell_lines(text)) do
+    for _, w in ipairs(wrap_segment(seg.text, max_display_width)) do
+      table.insert(result, { text = w.text, byte_start = seg.byte_start + w.byte_start })
+    end
+  end
+  return result
+end
+
+--- Display width of the widest line in cell text
+---@param text string
+---@return integer
+local function cell_width(text)
+  local w = 0
+  for _, seg in ipairs(split_cell_lines(text)) do
+    w = math.max(w, vim.api.nvim_strwidth(seg.text))
+  end
+  return w
 end
 
 --- Truncate text to fit within a display width, appending "…" if truncated.
@@ -262,9 +352,9 @@ function MarkdownTable.parse(lines, repo_base_url, autolinks)
   -- Calculate column widths (display width)
   local col_widths = {}
   for col = 1, #alignments do
-    local w = vim.api.nvim_strwidth(headers[col].text)
+    local w = cell_width(headers[col].text)
     for _, row in ipairs(rows) do
-      if row[col] then w = math.max(w, vim.api.nvim_strwidth(row[col].text)) end
+      if row[col] then w = math.max(w, cell_width(row[col].text)) end
     end
     col_widths[col] = w
   end
@@ -581,7 +671,11 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
 
     for col = 1, num_cols do
       local cell = cells[col]
-      local display_text = cell.text
+      -- A buffer line cannot hold "\n". Rows with <br> go through
+      -- build_wrapped_row; this only catches the label row of a row with
+      -- images, where the text cells stay on one line. A space keeps the
+      -- byte offsets of the highlights and links.
+      local display_text = cell.text:gsub("\n", " ")
       local cell_hls = cell.highlights
       local cell_links = cell.links
       local truncated_byte_len
@@ -674,20 +768,22 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
     return indent .. table.concat(parts), hls, lnks
   end
 
-  --- Build a multi-line data row by wrapping cell content instead of truncating
+  --- Build a multi-line row: one line per <br> in the cells, and with
+  --- wrapping unless `no_wrap`. Lines still wider than the column are truncated.
   ---@param cells MdRender.MarkdownTable.ParsedCell[]
   ---@param is_header boolean
   ---@param col_align_overrides? table<integer, string> per-column alignment overrides
+  ---@param no_wrap? boolean break lines only at <br> (collapsed table)
   ---@return string[] lines
   ---@return MdRender.Highlight.Group[][] per_line_highlights
   ---@return {col_start: integer, col_end: integer, url: string}[][] per_line_links
-  local function build_wrapped_row(cells, is_header, col_align_overrides)
+  local function build_wrapped_row(cells, is_header, col_align_overrides, no_wrap)
     -- Wrap each cell's text into multiple lines
     local wrapped_cells = {}
     local max_wrap_lines = 1
     for col = 1, num_cols do
       local cell = cells[col]
-      local wraps = wrap_cell_text(cell.text, col_widths[col])
+      local wraps = no_wrap and split_cell_lines(cell.text) or wrap_cell_text(cell.text, col_widths[col])
       wrapped_cells[col] = wraps
       max_wrap_lines = math.max(max_wrap_lines, #wraps)
     end
@@ -727,10 +823,12 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
         -- If a wrapped line still exceeds column width (single word wider
         -- than column), truncate it to prevent border misalignment
         local kept_byte_len = #display_text
+        local truncated = false
         if wrap and vim.api.nvim_strwidth(display_text) > col_widths[col] then
           display_text, kept_byte_len = truncate_to_width(display_text, col_widths[col])
           padded, left_pad = pad_cell(display_text, col_widths[col], col_align)
           cell_start = byte_pos + left_pad
+          truncated = true
         end
 
         -- Distribute highlights for this wrapped line
@@ -759,6 +857,15 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
                 url = link.url,
               })
             end
+          end
+
+          -- Collapsed table: underline the "…" to show it expands, as build_row does
+          if truncated and no_wrap then
+            table.insert(hls, {
+              col = cell_start + kept_byte_len,
+              end_col = cell_start + kept_byte_len + #"…",
+              hl = "Underlined",
+            })
           end
         end
 
@@ -813,19 +920,12 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
 
   -- Header row and separator (skip when header is empty, e.g. HTML tables without <th>)
   if not parsed_table.empty_header then
-    if expanded then
-      local h_lines, h_hls_list, h_links_list = build_wrapped_row(parsed_table.headers, true)
-      for i, line in ipairs(h_lines) do
-        table.insert(out_lines, line)
-        table.insert(out_highlights, h_hls_list[i])
-        table.insert(out_links, h_links_list[i])
-        table.insert(out_source_offsets, 0) -- header row
-      end
-    else
-      local h_line, h_hls, h_links = build_row(parsed_table.headers, true)
-      table.insert(out_lines, h_line)
-      table.insert(out_highlights, h_hls)
-      table.insert(out_links, h_links)
+    -- Collapsed tables do not wrap, but still break lines at <br>
+    local h_lines, h_hls_list, h_links_list = build_wrapped_row(parsed_table.headers, true, nil, not expanded)
+    for i, line in ipairs(h_lines) do
+      table.insert(out_lines, line)
+      table.insert(out_highlights, h_hls_list[i])
+      table.insert(out_links, h_links_list[i])
       table.insert(out_source_offsets, 0) -- header row
     end
 
@@ -863,6 +963,19 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
 
   -- Image placements to return
   local out_image_placements = {}
+
+  -- A data row with a <br> spans several lines even when the table is
+  -- collapsed; without separators it would run into the next row.
+  local has_br_rows = false
+  for _, row in ipairs(parsed_table.rows) do
+    for _, cell in ipairs(row) do
+      if cell.text:find("\n", 1, true) then
+        has_br_rows = true
+        break
+      end
+    end
+    if has_br_rows then break end
+  end
 
   -- Data rows
   for row_idx, row in ipairs(parsed_table.rows) do
@@ -1003,27 +1116,20 @@ function MarkdownTable.render(parsed_table, indent, max_width, expanded, buf_dir
         table.insert(out_source_offsets, 1 + row_idx)
       end
     else
-      if expanded then
-        local r_lines, r_hls_list, r_links_list = build_wrapped_row(row, false)
-        for i, line in ipairs(r_lines) do
-          table.insert(out_lines, line)
-          table.insert(out_highlights, r_hls_list[i])
-          table.insert(out_links, r_links_list[i])
-          table.insert(out_source_offsets, 1 + row_idx)
-        end
-        -- Add separator between all rows when expanded (not after the last row)
-        if row_idx < #parsed_table.rows then
-          local sep_line, sep_hls = build_separator()
-          table.insert(out_lines, sep_line)
-          table.insert(out_highlights, sep_hls)
-          table.insert(out_links, {})
-          table.insert(out_source_offsets, 1 + row_idx)
-        end
-      else
-        local r_line, r_hls, r_links = build_row(row, false)
-        table.insert(out_lines, r_line)
-        table.insert(out_highlights, r_hls)
-        table.insert(out_links, r_links)
+      local r_lines, r_hls_list, r_links_list = build_wrapped_row(row, false, nil, not expanded)
+      for i, line in ipairs(r_lines) do
+        table.insert(out_lines, line)
+        table.insert(out_highlights, r_hls_list[i])
+        table.insert(out_links, r_links_list[i])
+        table.insert(out_source_offsets, 1 + row_idx)
+      end
+      -- Add separator between all rows when rows can span several lines
+      -- (not after the last row)
+      if (expanded or has_br_rows) and row_idx < #parsed_table.rows then
+        local sep_line, sep_hls = build_separator()
+        table.insert(out_lines, sep_line)
+        table.insert(out_highlights, sep_hls)
+        table.insert(out_links, {})
         table.insert(out_source_offsets, 1 + row_idx)
       end
     end
