@@ -131,6 +131,34 @@ function M.end_sync_update()
 end
 
 -- ============================================================================
+-- Questions to the terminal
+-- ============================================================================
+
+--- Write `payload` to the terminal and wait for the reply `match` recognizes.
+--- Returns what `match` returned, or nil when no UI is attached, Neovim has no
+--- `vim.tty.request` (before 0.13), or the terminal stays silent.
+---@generic T
+---@param payload string
+---@param match fun(resp: string): T?
+---@return T?
+local function ask_terminal(payload, match)
+  if #vim.api.nvim_list_uis() == 0 then return nil end
+  local ok, tty = pcall(require, "vim.tty")
+  if not ok or type(tty) ~= "table" or type(tty.request) ~= "function" then return nil end
+  -- Apple Terminal echoes APC payloads it does not know into the buffer.
+  if vim.env.TERM_PROGRAM == "Apple_Terminal" then return nil end
+  local answer = nil
+  pcall(tty.request, payload, { timeout = 200 }, function(resp)
+    if type(resp) == "string" then answer = match(resp) end
+    return answer ~= nil
+  end)
+  vim.wait(250, function()
+    return answer ~= nil
+  end, 5)
+  return answer
+end
+
+-- ============================================================================
 -- Terminal cell size detection via TIOCGWINSZ
 -- ============================================================================
 
@@ -150,15 +178,47 @@ end
 
 local TIOCGWINSZ = (vim.fn.has "mac" == 1 or vim.fn.has "bsd" == 1) and 0x40087468 or 0x5413
 
+-- The answer to CSI 16t: nil = not asked yet, false = the terminal is silent.
+---@type { cell_w: number, cell_h: number }|false|nil
+local _reported_cell = nil
+
+--- Ask the terminal for its cell size (CSI 16t). A GUI that speaks the terminal
+--- protocols (such as ng) has no TTY to ask, but answers this.
+---@return { cell_w: number, cell_h: number }?
+local function query_cell_size()
+  if _reported_cell == nil then
+    _reported_cell = ask_terminal("\x1b[16t", function(resp)
+      local h, w = resp:match "^\x1b%[6;(%d+);(%d+)t"
+      h, w = tonumber(h), tonumber(w)
+      if h and w and h > 0 and w > 0 then return { cell_w = w, cell_h = h } end
+    end) or false
+    if _reported_cell then
+      -- A different font changes the size, so ask again after one.
+      vim.api.nvim_create_autocmd({ "VimResized", "OptionSet" }, {
+        group = vim.api.nvim_create_augroup("md_render_cell_size", {}),
+        callback = function(ev)
+          if ev.event == "OptionSet" and ev.match ~= "guifont" then return end
+          _reported_cell = nil
+          return true
+        end,
+      })
+    end
+  end
+  return _reported_cell or nil
+end
+
 ---@return { cell_w: number, cell_h: number }?
 function M.get_cell_size()
   if M._test_cell_size then return M._test_cell_size end
   if IS_WINDOWS then return nil end
   ensure_ffi()
   local sz = ffi.new "winsize"
-  -- Try stdout (fd 1) first; after :restart it may be /dev/null,
-  -- so fall back to opening the discovered TTY device.
+  -- Try stdout (fd 1) first. It is not the terminal after :restart (it may be
+  -- /dev/null) nor in a GUI, so ask whatever draws the UI, and only then open
+  -- the discovered TTY device.
   if ffi.C.ioctl(1, TIOCGWINSZ, sz) ~= 0 then
+    local reported = query_cell_size()
+    if reported then return reported end
     local tty = tty_mod.get_tty_path()
     if not tty then return nil end
     local fd = ffi.C.open(tty, 0) -- O_RDONLY
@@ -802,6 +862,8 @@ local _anim_cmd = nil
 local _anim_checked = false
 local _image_id = 100
 local _session_cleared = false
+---@type boolean?
+local _direct = nil
 
 --- Check if running inside Ghostty terminal.
 --- Ghostty does not support t=t (temporary file transfer mode) in Kitty
@@ -882,6 +944,8 @@ end
 
 function M.reset_cache()
   _kitty_supported = nil
+  _direct = nil
+  _reported_cell = nil
   _is_ghostty = nil
   _session_cleared = false
   _convert_cmd = nil
@@ -1502,6 +1566,66 @@ end
 -- Two-phase image display: transmit + put
 -- ============================================================================
 
+-- The protocol's limit on the payload of one direct (t=d) escape sequence.
+local CHUNK_SIZE = 4096
+
+--- Whether image data has to be sent through the terminal instead of having it
+--- open the file.
+---
+--- Sending a path is much cheaper, so that is the default. Not every terminal
+--- can take one: ng does not implement it, and over SSH the file is on another
+--- machine. Ask once with a query that names a real file, and only believe an
+--- error: a silent terminal gets paths, as before.
+---@return boolean
+local function needs_direct()
+  if _direct ~= nil then return _direct end
+  _direct = false
+  local probe = get_cache_dir() .. "/probe.rgb"
+  local f = io.open(probe, "wb")
+  if not f then return _direct end
+  f:write "\0\0\0" -- one RGB pixel
+  f:close()
+  local query = string.format("\x1b_Ga=q,f=24,s=1,v=1,t=f,i=99;%s\x1b\\", vim.base64.encode(probe))
+  local status = ask_terminal(query, function(resp)
+    return resp:match "^\x1b_Gi=99;([^\x1b]*)"
+  end)
+  os.remove(probe)
+  _direct = status ~= nil and status ~= "OK"
+  return _direct
+end
+
+--- Override the transmission medium for testing.
+---@param val boolean?
+function M._set_direct(val)
+  _direct = val
+end
+
+--- Build the escape sequence(s) that hand a PNG file to the terminal. Every
+--- transmission goes through here.
+---@param control string control keys, without the medium (`t`)
+---@param path string PNG file
+---@param medium "f"|"t" how to pass the path when the terminal can open it
+---@return string
+local function transmission(control, path, medium)
+  if not needs_direct() then
+    return string.format("\x1b_G%s,t=%s;%s\x1b\\", control, medium, vim.base64.encode(path))
+  end
+  local f = io.open(path, "rb")
+  if not f then return "" end
+  local data = vim.base64.encode(f:read "*a")
+  f:close()
+  -- With t=t the terminal deletes the file; here nobody else will.
+  if medium == "t" then os.remove(path) end
+  local out = {}
+  for first = 1, math.max(#data, 1), CHUNK_SIZE do
+    local last = first + CHUNK_SIZE - 1
+    -- Only the first chunk carries the control keys.
+    local keys = first == 1 and control .. ",t=d" or "q=2"
+    out[#out + 1] = string.format("\x1b_G%s,m=%d;%s\x1b\\", keys, last < #data and 1 or 0, data:sub(first, last))
+  end
+  return table.concat(out)
+end
+
 local _image_paths = {} -- image_id → file path (for Ghostty a=T workaround)
 local _temp_image_paths = {} -- image_id → true for temp files that need cleanup
 
@@ -1518,13 +1642,11 @@ function M.transmit_image(path)
   _image_id = _image_id + 1
   local id = _image_id
 
-  local b64_path = vim.base64.encode(png_path)
   -- Ghostty does not support t=t; always use t=f and delete temp files ourselves
   local t = (is_temp and not is_ghostty()) and "t" or "f"
 
   -- a=t: transmit and store, q=2: suppress all responses
-  local message = string.format("\x1b_Ga=t,f=100,t=%s,i=%d,q=2;%s\x1b\\", t, id, b64_path)
-  term_write(message)
+  term_write(transmission(string.format("a=t,f=100,i=%d,q=2", id), png_path, t))
 
   if is_temp and is_ghostty() then
     -- Ghostty uses a=T (re-reads the file on each placement), so keep temp
@@ -1700,8 +1822,7 @@ function M.transmit_animated(path)
   for _, frame_path in ipairs(cached) do
     _image_id = _image_id + 1
     local id = _image_id
-    local b64_path = vim.base64.encode(frame_path)
-    term_write(string.format("\x1b_Ga=t,f=100,t=f,i=%d,q=2;%s\x1b\\", id, b64_path))
+    term_write(transmission(string.format("a=t,f=100,i=%d,q=2", id), frame_path, "f"))
     _image_paths[id] = frame_path
     table.insert(frame_ids, id)
   end
@@ -1728,10 +1849,11 @@ function M.transmit_image_async(path, callback)
     end
     _image_id = _image_id + 1
     local id = _image_id
-    local b64_path = vim.base64.encode(png_path)
+    -- Read the size first: a temporary file may be gone once it is transmitted.
+    local png_w, png_h = M.image_dimensions(png_path)
     -- Ghostty does not support t=t; always use t=f and delete temp files ourselves
     local t = (is_temp and not is_ghostty()) and "t" or "f"
-    term_write(string.format("\x1b_Ga=t,f=100,t=%s,i=%d,q=2;%s\x1b\\", t, id, b64_path))
+    term_write(transmission(string.format("a=t,f=100,i=%d,q=2", id), png_path, t))
     if is_temp and is_ghostty() then _temp_image_paths[id] = true end
     _image_paths[id] = png_path
     -- Return actual transmitted dimensions when the converted PNG differs from
@@ -1740,7 +1862,7 @@ function M.transmit_image_async(path, callback)
     -- source, so callers must use these to compute correct source rectangles.
     local tx_w, tx_h
     if png_path ~= path then
-      tx_w, tx_h = M.image_dimensions(png_path)
+      tx_w, tx_h = png_w, png_h
     end
     callback(id, tx_w, tx_h)
   end)
@@ -1819,8 +1941,7 @@ function M.transmit_animated_async(path, callback)
       local last = math.min(first + BATCH_SIZE - 1, total)
       M.begin_batch()
       for i = first, last do
-        local b64_path = vim.base64.encode(frames[i])
-        term_write(string.format("\x1b_Ga=t,f=100,t=f,i=%d,q=2;%s\x1b\\", all_ids[i], b64_path))
+        term_write(transmission(string.format("a=t,f=100,i=%d,q=2", all_ids[i]), frames[i], "f"))
         _image_paths[all_ids[i]] = frames[i]
       end
       M.flush_batch()
@@ -2020,14 +2141,10 @@ function M.put_image(image_id, win, row, col, display_cols, display_rows, anim_p
     -- Transmit and display in one step (a=T).
     -- Used for animated GIFs and as a Ghostty workaround: Ghostty does not
     -- reliably place images with a=p after a=t, so we re-transmit each time.
-    local b64_path = vim.base64.encode(img_path)
-    message = string.format(
-      "\x1b_Ga=T,f=100,t=f,i=%d,c=%d,r=%d%s,C=1,q=2;%s\x1b\\",
-      image_id,
-      display_cols,
-      display_rows,
-      crop_params,
-      b64_path
+    message = transmission(
+      string.format("a=T,f=100,i=%d,c=%d,r=%d%s,C=1,q=2", image_id, display_cols, display_rows, crop_params),
+      img_path,
+      "f"
     )
   else
     -- Static: put a previously transmitted image
