@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.16.1](https://github.com/delphinus/md-render.nvim/compare/v3.16.0...v3.16.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **image:** show images in terminals that cannot open files ([#104](https://github.com/delphinus/md-render.nvim/issues/104)) ([6ac73ba](https://github.com/delphinus/md-render.nvim/commit/6ac73bad53b84395a706512fbdf88b3c38b05339))
+
 ## [3.16.0](https://github.com/delphinus/md-render.nvim/compare/v3.15.1...v3.16.0) (2026-12-18)
 
 
