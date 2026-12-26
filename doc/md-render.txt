@@ -94,6 +94,7 @@ REQUIREMENTS						*md-render-requirements*
   - WezTerm (https://wezfurlong.org/wezterm/)
   - Kitty (https://sw.kovidgoyal.net/kitty/)
   - Ghostty (https://ghostty.org/)
+  - ng (https://github.com/Shougo/ng), a Neovim GUI; needs Neovim >= 0.13
 
 ==============================================================================
 INSTALLATION						*md-render-installation*

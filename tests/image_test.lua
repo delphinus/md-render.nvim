@@ -1087,5 +1087,110 @@ test("set_download_fn: reporting failure answers nil without falling back", func
   sys.restore()
 end)
 
+-- ============================================================================
+-- Asking the terminal: transmission medium and cell size
+-- ============================================================================
+
+--- Run `fn` with a UI attached whose terminal answers with `reply(payload)`,
+--- and return everything written to it plus the queries it was asked.
+local function with_terminal(reply, fn)
+  local orig = {
+    tty = package.loaded["vim.tty"],
+    uis = vim.api.nvim_list_uis,
+    send = vim.api.nvim_ui_send,
+    term = vim.env.TERM_PROGRAM,
+  }
+  local written, asked = {}, {}
+  vim.env.TERM_PROGRAM = nil
+  vim.api.nvim_list_uis = function()
+    return { {} }
+  end
+  vim.api.nvim_ui_send = function(data)
+    table.insert(written, data)
+  end
+  package.loaded["vim.tty"] = {
+    request = function(payload, _, on_response)
+      table.insert(asked, payload)
+      local resp = reply(payload)
+      if resp then on_response(resp) end
+    end,
+  }
+  image.reset_cache()
+  image._set_kitty_supported(true)
+  local ok, err = pcall(fn)
+  package.loaded["vim.tty"] = orig.tty
+  vim.api.nvim_list_uis = orig.uis
+  vim.api.nvim_ui_send = orig.send
+  vim.env.TERM_PROGRAM = orig.term
+  image.reset_cache()
+  if not ok then error(err) end
+  return table.concat(written), asked
+end
+
+--- A file that passes for a PNG, `size` bytes long.
+local function fake_png(size)
+  local path = vim.fn.tempname() .. ".png"
+  local data = "\137PNG\r\n\26\n" .. ("0123456789abcdef"):rep(math.ceil(size / 16))
+  data = data:sub(1, size)
+  local f = assert(io.open(path, "wb"))
+  f:write(data)
+  f:close()
+  return path, data
+end
+
+test("transmit: a terminal that refuses files gets the data in chunks", function()
+  local path, data = fake_png(7000)
+  local out, asked = with_terminal(function()
+    return '\x1b_Gi=99;EINVAL:transmission medium "f" not supported\x1b\\'
+  end, function()
+    image.transmit_image(path)
+    image.transmit_image(path)
+  end)
+  assert_eq(#asked, 1, "the terminal is asked only once")
+
+  local images, chunks = {}, {}
+  for keys, payload in out:gmatch "\x1b_G([^;]*);([^\x1b]*)\x1b\\" do
+    table.insert(chunks, keys)
+    assert_true(#payload <= 4096, "a chunk stays within the protocol's limit")
+    if keys:find("a=t", 1, true) then table.insert(images, "") end
+    images[#images] = images[#images] .. payload
+  end
+  assert_eq(#images, 2, "both images were sent")
+  assert_eq(vim.base64.decode(images[1]), data, "the chunks add up to the file")
+  assert_match(chunks[1], "f=100.*t=d,m=1$", "the first chunk has the control keys and announces more")
+  assert_eq(chunks[2], "q=2,m=1", "a middle chunk only continues")
+  assert_eq(chunks[3], "q=2,m=0", "the last chunk ends the image")
+  os.remove(path)
+end)
+
+test("transmit: a terminal that opens files, or stays silent, gets the path", function()
+  for name, reply in pairs { ok = "\x1b_Gi=99;OK\x1b\\", silent = false } do
+    local path = fake_png(100)
+    local out = with_terminal(function()
+      return reply
+    end, function()
+      image.transmit_image(path)
+    end)
+    assert_match(out, "t=f;" .. vim.pesc(vim.base64.encode(path)) .. "\x1b", name .. ": the path is sent")
+    os.remove(path)
+  end
+end)
+
+test("get_cell_size: a UI without a TTY is asked, and again after a resize", function()
+  -- The test runs with stdout redirected or not; only the former gets this far.
+  if uv.guess_handle(1) == "tty" then return end
+  local h = 27
+  local _, asked = with_terminal(function(payload)
+    if payload == "\x1b[16t" then return ("\x1b[6;%d;13t"):format(h) end
+  end, function()
+    assert_eq(image.get_cell_size(), { cell_w = 13, cell_h = 27 }, "the reported size is used")
+    image.get_cell_size()
+    h = 30
+    vim.api.nvim_exec_autocmds("VimResized", {})
+    assert_eq(image.get_cell_size(), { cell_w = 13, cell_h = 30 }, "a resize asks again")
+  end)
+  assert_eq(#asked, 2, "the answer is remembered in between")
+end)
+
 print(string.format("\n%d passed, %d failed", pass_count, fail_count))
 if fail_count > 0 then os.exit(1) end
