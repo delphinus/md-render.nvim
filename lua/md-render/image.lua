@@ -874,31 +874,18 @@ local function is_ghostty()
   return _is_ghostty
 end
 
---- Probe via APC query (Neovim 0.13+: vim.tty.query_apc).
+--- Probe with a graphics query (Neovim 0.13+).
 --- Returns true when the terminal answered with a Kitty APC response, nil
 --- otherwise (silent terminals are "unknown" — caller should fall back to
 --- env var heuristics rather than treat silence as a definitive "no").
 ---@return true?
 local function probe_kitty_via_apc()
-  local ok, tty = pcall(require, "vim.tty")
-  if not ok or type(tty) ~= "table" or type(tty.query_apc) ~= "function" then return nil end
-  -- Some terminals (notably Apple Terminal) echo unknown APC payloads back
-  -- into the buffer; skip the probe outright there.
-  if vim.env.TERM_PROGRAM == "Apple_Terminal" then return nil end
-  local supported = nil
   -- s=1, v=1 with no payload: the terminal replies "OK" or an error code
-  -- without actually drawing anything.
-  local query = "\x1b_Ga=q,s=1,v=1\x1b\\"
-  pcall(tty.query_apc, query, { timeout = 200 }, function(resp)
-    if type(resp) == "string" and resp:find("\x1b_G", 1, true) then
-      supported = true
-      return true
-    end
+  -- without actually drawing anything. The id is required: kitty does not reply
+  -- to a query without one, and over SSH there are no env vars to fall back to.
+  return ask_terminal("\x1b_Ga=q,i=98,s=1,v=1\x1b\\", function(resp)
+    if resp:find("\x1b_G", 1, true) then return true end
   end)
-  vim.wait(250, function()
-    return supported ~= nil
-  end, 20)
-  return supported
 end
 
 function M.supports_kitty()
