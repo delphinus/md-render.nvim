@@ -1138,6 +1138,28 @@ local function fake_png(size)
   return path, data
 end
 
+test("supports_kitty: kitty over SSH is detected by its answer alone", function()
+  local env = { "KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_EXECUTABLE" }
+  local saved = {}
+  for _, name in ipairs(env) do
+    saved[name] = vim.env[name]
+    vim.env[name] = nil
+  end
+  local supported
+  with_terminal(function(payload)
+    -- Like kitty, stay silent when the query has no image id.
+    local id = payload:match "^\x1b_G[^;]*i=(%d+)"
+    return id and ("\x1b_Gi=%s;ENODATA:Insufficient image data\x1b\\"):format(id)
+  end, function()
+    image._set_kitty_supported(nil)
+    supported = image.supports_kitty()
+  end)
+  for _, name in ipairs(env) do
+    vim.env[name] = saved[name]
+  end
+  assert_true(supported, "an answer is enough without any env var")
+end)
+
 test("transmit: a terminal that refuses files gets the data in chunks", function()
   local path, data = fake_png(7000)
   local out, asked = with_terminal(function()

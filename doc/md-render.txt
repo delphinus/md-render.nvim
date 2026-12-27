@@ -1359,6 +1359,10 @@ Inline images need a terminal that supports the Kitty graphics protocol: see
 |md-render-requirements|.  tmux and other multiplexers can strip the image
 escape sequences unless they are set up to pass them through.
 
+Over SSH, Neovim >= 0.13 on the remote host asks the terminal what it can do
+and sends the image data itself.  Older versions cannot ask, and show no
+images over SSH.
+
 A web image says "Failed to load image" ~
 
 The download failed, and the reason follows in parentheses: an HTTP status
