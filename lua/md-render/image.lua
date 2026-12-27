@@ -16,6 +16,7 @@ local M = {}
 local uv = vim.uv or vim.loop
 local ffi = require "ffi"
 local async = require "md-render.async"
+local cover = require "md-render.cover"
 local tty_mod = require "md-render.tty"
 
 local IS_WINDOWS = ffi.os == "Windows"
@@ -1990,6 +1991,8 @@ end
 
 --- Display an image at a screen position.
 --- For static images: uses a=p (lightweight, references previously transmitted data).
+--- The terminal draws images over text, so the parts behind a float are left
+--- out: the image goes out as the pieces that remain around it.
 ---@param image_id integer  Kitty image ID from transmit_image()
 ---@param win integer  window handle
 ---@param row integer  0-indexed row within window content
@@ -2114,35 +2117,72 @@ function M.put_image(image_id, win, row, col, display_cols, display_rows, anim_p
     display_cols = visible_cols
   end
 
-  -- Build crop params: if any of x/y/w/h is set, emit all four (with defaults
-  -- for the unset dimensions). Some terminals interpret a partial source rect
-  -- as "no crop" and silently scale the entire image into the display cells.
-  local crop_params = ""
-  if (src_x or src_y or src_w or src_h) and img_w and img_h then
-    crop_params = string.format(",x=%d,y=%d,w=%d,h=%d", src_x or 0, src_y or 0, src_w or img_w, src_h or img_h)
-  end
+  local whole = {
+    top = screen_row,
+    left = screen_col,
+    bottom = screen_row + display_rows - 1,
+    right = screen_col + display_cols - 1,
+  }
+  local pieces = cover.subtract(whole, cover.rects(win))
+  if #pieces == 0 then return end
+  local cut = #pieces > 1 or not vim.deep_equal(pieces[1], whole)
+  -- A piece can only be cut out of an image whose size is known.
+  if cut and not (img_w and img_h) then return end
 
-  local message
   local img_path = anim_path or (is_ghostty() and _image_paths[image_id] or nil)
-  if img_path then
-    -- Transmit and display in one step (a=T).
-    -- Used for animated GIFs and as a Ghostty workaround: Ghostty does not
-    -- reliably place images with a=p after a=t, so we re-transmit each time.
-    message = transmission(
-      string.format("a=T,f=100,i=%d,c=%d,r=%d%s,C=1,q=2", image_id, display_cols, display_rows, crop_params),
-      img_path,
-      "f"
-    )
-  else
-    -- Static: put a previously transmitted image
-    message =
-      string.format("\x1b_Ga=p,i=%d,c=%d,r=%d%s,C=1,q=2\x1b\\", image_id, display_cols, display_rows, crop_params)
+  if img_path and #pieces > 1 then
+    -- Transmitting again (below) drops the placements made so far, so only
+    -- one piece can be shown: the largest.
+    table.sort(pieces, function(a, b)
+      local function area(p)
+        return (p.bottom - p.top + 1) * (p.right - p.left + 1)
+      end
+      return area(a) > area(b)
+    end)
+    pieces = { pieces[1] }
   end
 
-  term_write "\x1b[s"
-  move_cursor(screen_col, screen_row)
-  term_write(message)
-  term_write "\x1b[u"
+  for _, piece in ipairs(pieces) do
+    local cols, rows = piece.right - piece.left + 1, piece.bottom - piece.top + 1
+    local x, y, w, h = src_x, src_y, src_w, src_h
+    if cut then
+      local base_x, base_y = src_x or 0, src_y or 0
+      local base_w, base_h = src_w or img_w, src_h or img_h
+      local from_col, from_row = piece.left - screen_col, piece.top - screen_row
+      local dx, dy = math.floor(base_w * from_col / display_cols), math.floor(base_h * from_row / display_rows)
+      x, y = base_x + dx, base_y + dy
+      w = math.max(1, math.floor(base_w * (from_col + cols) / display_cols) - dx)
+      h = math.max(1, math.floor(base_h * (from_row + rows) / display_rows) - dy)
+    end
+
+    -- Build crop params: if any of x/y/w/h is set, emit all four (with defaults
+    -- for the unset dimensions). Some terminals interpret a partial source rect
+    -- as "no crop" and silently scale the entire image into the display cells.
+    local params = ""
+    if (x or y or w or h) and img_w and img_h then
+      params = string.format(",x=%d,y=%d,w=%d,h=%d", x or 0, y or 0, w or img_w, h or img_h)
+    end
+    -- Placements without an ID may replace one another, so pieces of one image
+    -- are told apart by where they are.
+    if #pieces > 1 then params = params .. string.format(",p=%d", piece.top * 10000 + piece.left) end
+
+    local message
+    if img_path then
+      -- Transmit and display in one step (a=T).
+      -- Used for animated GIFs and as a Ghostty workaround: Ghostty does not
+      -- reliably place images with a=p after a=t, so we re-transmit each time.
+      message =
+        transmission(string.format("a=T,f=100,i=%d,c=%d,r=%d%s,C=1,q=2", image_id, cols, rows, params), img_path, "f")
+    else
+      -- Static: put a previously transmitted image
+      message = string.format("\x1b_Ga=p,i=%d,c=%d,r=%d%s,C=1,q=2\x1b\\", image_id, cols, rows, params)
+    end
+
+    term_write "\x1b[s"
+    move_cursor(piece.left, piece.top)
+    term_write(message)
+    term_write "\x1b[u"
+  end
 end
 
 --- Delete all placements for an image but keep the transmitted data.

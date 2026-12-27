@@ -603,6 +603,8 @@ end
 ---@field win integer
 ---@field redraw_timer any?
 ---@field autocmd_ids integer[]
+---@field cover_key? string  floats over the window when the images were last placed
+---@field replace_images fun()  place the images again, without a full repaint
 
 --- Transmit all images and display them. Returns state for re-display and cleanup.
 --- `User` event fired after a full-screen repaint, so that everything else
@@ -742,6 +744,61 @@ local function has_async_source(placement)
   return placement.src_url ~= nil and not require("md-render.image").get_download_error(placement.src_url)
 end
 
+--- Identify the floats over a window, so that two moments can be compared.
+---@param win integer
+---@return string
+local function cover_key(win)
+  local info = vim.fn.getwininfo(win)[1]
+  if not info then return "" end
+  local parts = {}
+  for _, r in ipairs(require("md-render.cover").rects(win)) do
+    -- One beside the window hides nothing.
+    if
+      r.top < info.winrow + info.height + 2
+      and r.bottom >= info.winrow
+      and r.left < info.wincol + info.width + 2
+      and r.right >= info.wincol
+    then
+      table.insert(parts, ("%d:%d:%d:%d"):format(r.top, r.left, r.bottom, r.right))
+    end
+  end
+  table.sort(parts)
+  return table.concat(parts, ";")
+end
+
+local float_watch_ns = nil
+local float_watch_pending = false
+
+--- Put the images back whenever a float over them opens, moves or closes.
+---
+--- A decoration provider rather than `WinNew` / `WinClosed`: those stay silent
+--- under 'eventignore' and when a float only moves, and the command line and
+--- the popup menu of a plugin come and go without `SafeState`.
+local function watch_floats()
+  if float_watch_ns then return end
+  float_watch_ns = vim.api.nvim_create_namespace "md_render_image_floats"
+  vim.api.nvim_set_decoration_provider(float_watch_ns, {
+    on_end = function()
+      if float_watch_pending or not next(live_states) then return end
+      float_watch_pending = true
+      -- After Neovim has sent what it has just drawn.
+      vim.schedule(function()
+        float_watch_pending = false
+        for state in pairs(live_states) do
+          if
+            not state.suspended
+            and vim.api.nvim_win_is_valid(state.win)
+            and state.cover_key
+            and cover_key(state.win) ~= state.cover_key
+          then
+            state.replace_images()
+          end
+        end
+      end)
+    end,
+  })
+end
+
 ---@param win integer
 ---@param content MdRender.Content
 ---@param ns integer?
@@ -769,6 +826,7 @@ function M.setup_images(win, content, ns, opts)
     autocmd_ids = {},
   }
   live_states[state] = true
+  watch_floats()
 
   -- When opts.buf and opts.build_content are provided, automatically rebuild
   -- content after URL image downloads so that layout reflects actual image
@@ -866,6 +924,7 @@ function M.setup_images(win, content, ns, opts)
 
     -- Batch all image placement commands into a single term_write to
     -- avoid per-image TTY open/close overhead and ensure atomicity.
+    state.cover_key = cover_key(state.win)
     image.begin_batch()
     local ok, err = pcall(function()
       -- Clear existing placements before re-placing.
@@ -1289,6 +1348,11 @@ function M.setup_images(win, content, ns, opts)
   -- Expose internal functions so update_images can reuse transmitted data
   -- instead of tearing down and re-transmitting everything.
   state.schedule_redraw = schedule_redraw
+  state.replace_images = function()
+    image.begin_sync_update()
+    place_images()
+    image.end_sync_update()
+  end
   state.process_placement = process_placement
   state.clear_placeholder_text = clear_placeholder_text
   state.start_anim_timer = start_anim_timer
