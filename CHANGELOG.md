@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.16.2](https://github.com/delphinus/md-render.nvim/compare/v3.16.1...v3.16.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **image:** detect kitty over SSH ([#106](https://github.com/delphinus/md-render.nvim/issues/106)) ([f121b50](https://github.com/delphinus/md-render.nvim/commit/f121b50a70683f9bfffbd12ee84d8919cb8c0c67))
+
 ## [3.16.1](https://github.com/delphinus/md-render.nvim/compare/v3.16.0...v3.16.1) (2026-12-26)
 
 
