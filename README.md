@@ -11,7 +11,7 @@ A Markdown renderer for Neovim that runs entirely in the terminal. It shows a Ma
 ## Features
 
 - **Markdown, fully rendered** — inline formatting, tables, GitHub / Obsidian callouts, `<details>`, and code blocks highlighted by treesitter. Callouts, `<details>`, and truncated code blocks and tables fold and expand with `<CR>` or a click
-- **Images and video** — PNG, JPEG, WebP, GIF, and MP4 / WebM / MOV, local or from the web, drawn inline with the Kitty graphics protocol
+- **Images and video** — PNG, JPEG, WebP, GIF, and MP4 / WebM / MOV, local or from the web, drawn inline with the Kitty graphics protocol. `<picture>` shows the image for the current `background`
 - **Diagrams** — Mermaid and PlantUML fences rendered as images
 - **Zoom** — `<CR>` or a click on an image, a video, or a diagram enlarges it to fill the editor. A Mermaid diagram is drawn again at that size, so its text stays sharp
 - **Links** — click to open, hover to see the full URL, OSC 8 hyperlinks

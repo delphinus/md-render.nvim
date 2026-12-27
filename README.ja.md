@@ -11,7 +11,7 @@
 ## 主な機能
 
 - **Markdown をそのまま描画** — インライン書式、テーブル、GitHub / Obsidian のコールアウト、`<details>`、treesitter でハイライトしたコードブロック。コールアウト・`<details>`・省略したコードブロックやテーブルは、`<CR>` かクリックで折りたたみ・展開できます
-- **画像と動画** — PNG・JPEG・WebP・GIF と MP4 / WebM / MOV を、ローカルからも Web からも、Kitty graphics protocol でインライン表示
+- **画像と動画** — PNG・JPEG・WebP・GIF と MP4 / WebM / MOV を、ローカルからも Web からも、Kitty graphics protocol でインライン表示。`<picture>` は `background` に合う画像を表示
 - **ダイアグラム** — Mermaid と PlantUML のフェンスを画像として表示
 - **拡大表示** — 画像・動画・ダイアグラムの上で `<CR>` を押すかクリックすると、エディタ全体に拡大して表示。Mermaid はその大きさで描き直すので、文字がぼやけません
 - **リンク** — クリックで開き、マウスを乗せると完全な URL を表示。OSC 8 ハイパーリンクにも対応
