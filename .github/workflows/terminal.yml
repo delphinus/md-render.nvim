@@ -17,6 +17,7 @@ name: Terminal
 
 on:
   push:
+    branches: [ main ]
   pull_request:
   schedule:
     # Mondays 03:30 UTC, half an hour after the media matrix.
