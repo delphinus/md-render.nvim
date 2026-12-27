@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.0](https://github.com/delphinus/md-render.nvim/compare/v3.16.2...v3.17.0) (2026-12-27)
+
+
+### Features
+
+* **image:** show the &lt;picture&gt; source for the current background ([#109](https://github.com/delphinus/md-render.nvim/issues/109)) ([e05bb5a](https://github.com/delphinus/md-render.nvim/commit/e05bb5a9e081e2e47126ae00328583324c2bbcd1))
+
 ## [3.16.2](https://github.com/delphinus/md-render.nvim/compare/v3.16.1...v3.16.2) (2026-12-27)
 
 
