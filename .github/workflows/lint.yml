@@ -1,5 +1,11 @@
 name: Lint
-on: [push, pull_request]
+on:
+  # Branches are covered by their pull request. Running on their pushes too
+  # would do everything twice, and macOS runners are scarce.
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
 jobs:
   stylua:
     runs-on: ubuntu-latest

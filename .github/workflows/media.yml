@@ -15,6 +15,7 @@ name: Media tools
 
 on:
   push:
+    branches: [ main ]
   pull_request:
   schedule:
     # Mondays 03:00 UTC. Catches toolchain drift with no commit involved.
