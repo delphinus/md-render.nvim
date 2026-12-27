@@ -272,6 +272,24 @@ function MdPreview.rebuild_visible()
   if MdPreview._demo_rebuild then pcall(MdPreview._demo_rebuild) end
 end
 
+--- Rebuild the previews when 'background' changes: which source a `<picture>`
+--- shows and the theme of a Mermaid diagram are both decided by it at build
+--- time. A preview that is hidden is rebuilt when it is next shown.
+local function watch_background()
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = vim.api.nvim_create_augroup("md_render_background", { clear = true }),
+    pattern = "background",
+    callback = function()
+      if vim.v.option_new == vim.v.option_old then return end
+      for _, session in pairs(MdPreview._sessions) do
+        session.dirty = true
+      end
+      -- Let the colorscheme that follows 'background' load first.
+      vim.schedule(MdPreview.rebuild_visible)
+    end,
+  })
+end
+
 --- Build a fresh Session from a source buffer.
 ---@param source_bufnr integer
 ---@param ns_name string
@@ -342,6 +360,7 @@ function Session.new(source_bufnr, ns_name, opts)
   -- Weakly registered so `MdPreview.rebuild_visible()` can reach every live
   -- session regardless of how it was opened (float / tab / split / toggle).
   MdPreview._sessions[self.buf] = self
+  watch_background()
 
   return self
 end

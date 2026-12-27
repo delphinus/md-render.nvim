@@ -197,6 +197,7 @@ local function to_superscript(n)
   return table.concat(result)
 end
 
+local picture = require "md-render.picture"
 local wrap_mod = require "md-render.wrap"
 local icons = require "md-render.icons"
 local fence_mod = require "md-render.fence"
@@ -1476,6 +1477,7 @@ local function join_paragraph_continuations(lines, src_indices, container_indent
 end
 
 --- Preprocess multi-line HTML constructs into single result lines.
+--- A `<picture>` is further reduced to the `<img>` it stands for.
 ---
 --- `src_indices` is a parallel array giving the original buffer line
 --- number for each input line. The returned `result_indices` carries the
@@ -1506,13 +1508,14 @@ local function preprocess_multiline_html(lines, src_indices)
         -- Join all lines with spaces (HTML whitespace collapsing)
         local joined = wrap_mod.join_soft_lines(accum.lines)
         joined = joined:gsub("  +", " ")
-        table.insert(result, joined)
+        table.insert(result, picture.resolve(joined))
         table.insert(result_indices, accum.src)
         accum = nil
       end
     else
       open_fence = fence_mod.step(open_fence, l)
       if not open_fence then
+        l = picture.resolve(l)
         local tag_name = l:match "^%s*<(%a%w*)[%s>]"
         if tag_name then
           local lower_tag = tag_name:lower()

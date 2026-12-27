@@ -49,6 +49,9 @@ Features: ~
   (click or `za` / `<CR>`)
 - Images (PNG, JPEG, WebP, GIF, animated GIF) displayed inline via terminal
   graphics protocol
+- `<picture>` support: the source for the current 'background' is shown, and
+  the preview follows when the option changes.  Only `prefers-color-scheme` is
+  evaluated; any other `<source>` condition falls back to the `<img>`
 - Video (MP4, WebM, MOV, AVI, MKV, M4V) played as animated frames inline
 - Mermaid diagrams rendered as images inline
 - PlantUML diagrams rendered as images inline, by a local renderer or by a
