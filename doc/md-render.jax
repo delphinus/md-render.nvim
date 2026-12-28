@@ -52,6 +52,8 @@ md-render.nvim は Neovim 用の Markdown レンダリングエンジンです�
 - `<picture>` 対応（'background' に合う画像を選んで表示し、オプションが変わる
   と表示も切り替える。判定するのは `prefers-color-scheme` だけで、それ以外の
   条件が付いた `<source>` は使わず、`<img>` の画像を表示）
+- 段落の中の HTML タグ（`<picture>` は行の途中から始まってもよい。`<p>` と
+  `<div>` はそこで改行。1 行に並んだ `<img>` もすべて表示）
 - 動画（MP4, WebM, MOV, AVI, MKV, M4V）をアニメーションフレームとしてインラ
   イン再生
 - Mermaid ダイアグラムを画像としてインライン表示
