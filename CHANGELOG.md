@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.1](https://github.com/delphinus/md-render.nvim/compare/v3.17.0...v3.17.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **image:** keep images from covering the floats over them ([#111](https://github.com/delphinus/md-render.nvim/issues/111)) ([0aa127b](https://github.com/delphinus/md-render.nvim/commit/0aa127bda40eac9df94746796e545146c7fcb2c5))
+
 ## [3.17.0](https://github.com/delphinus/md-render.nvim/compare/v3.16.2...v3.17.0) (2026-12-27)
 
 
