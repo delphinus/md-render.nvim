@@ -122,9 +122,9 @@ test("several <img> on one line are all shown, in order", function()
   }
   assert_eq(images, { "a", "b", "c" }, "three images")
   assert_eq(text, {}, "and nothing else")
-  _, images =
+  local _, pictures =
     render { '<picture><img src="test_4x4.png" alt="a"></picture> <picture><img src="test_4x4.png" alt="b"></picture>' }
-  assert_eq(images, { "a", "b" }, "two pictures")
+  assert_eq(pictures, { "a", "b" }, "two pictures")
 end)
 
 print(string.format("\ninline_html_test: %d passed, %d failed", pass_count, fail_count))
