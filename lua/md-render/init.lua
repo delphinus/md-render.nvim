@@ -114,6 +114,25 @@ local function blend_color(fg, bg, alpha)
   return bit.lshift(r, 16) + bit.lshift(g, 8) + b
 end
 
+--- What `set_derived` last gave each group, as `nvim_get_hl` returns it.
+---@type table<string, vim.api.keyset.get_hl_info>
+local derived = {}
+
+--- Define a group whose colors are computed from the current colorscheme,
+--- unless somebody else has defined it.
+---
+--- `default = true` does not do here: it would also keep the colors computed
+--- from the previous colorscheme when nothing has cleared them, and `:hi
+--- clear` brings a default link back, which then looks like the user's own.
+---@param name string
+---@param hl vim.api.keyset.highlight
+local function set_derived(name, hl)
+  local current = vim.api.nvim_get_hl(0, { name = name })
+  if next(current) ~= nil and not vim.deep_equal(current, derived[name]) then return end
+  vim.api.nvim_set_hl(0, name, hl)
+  derived[name] = vim.api.nvim_get_hl(0, { name = name })
+end
+
 --- Set up heading highlight groups (MdRenderH1..MdRenderH6).
 --- All attributes from `@markup.heading.<level>.markdown` are carried over
 --- (including `bg`, `italic`, `underline`, etc.) so colorschemes that paint
@@ -127,10 +146,9 @@ function M.setup_heading_highlights()
     local ts_hl = vim.api.nvim_get_hl(0, { name = ts_name, link = false })
     if ts_hl.fg or ts_hl.bg then
       ts_hl.bold = true
-      ts_hl.default = true
-      vim.api.nvim_set_hl(0, hl_name, ts_hl)
+      set_derived(hl_name, ts_hl)
     else
-      vim.api.nvim_set_hl(0, hl_name, { link = "Title", default = true })
+      set_derived(hl_name, { link = "Title" })
     end
   end
 end
@@ -143,8 +161,8 @@ function M.setup_alert_highlights()
 
   for name, base in pairs(ALERT_HL_BASES) do
     local fg = alert_fg(base)
-    vim.api.nvim_set_hl(0, "MdRenderAlert" .. name, { fg = fg, bold = true, default = true })
-    vim.api.nvim_set_hl(0, "MdRenderAlert" .. name .. "Bg", { bg = blend_color(fg, normal_bg, 0.1), default = true })
+    set_derived("MdRenderAlert" .. name, { fg = fg, bold = true })
+    set_derived("MdRenderAlert" .. name .. "Bg", { bg = blend_color(fg, normal_bg, 0.1) })
   end
 end
 
@@ -157,12 +175,34 @@ function M.setup_details_highlights()
   local border_hl = vim.api.nvim_get_hl(0, { name = "FloatBorder", link = false })
   local fg = border_hl.fg or 0x888888
   local bg = blend_color(fg, normal_bg, 0.1)
-  vim.api.nvim_set_hl(0, "MdRenderDetailsBg", { bg = bg, default = true })
-  vim.api.nvim_set_hl(0, "MdRenderDetailsBar", { fg = fg, bg = bg, default = true })
+  set_derived("MdRenderDetailsBg", { bg = bg })
+  set_derived("MdRenderDetailsBar", { fg = fg, bg = bg })
 end
 
---- Set up all highlight groups used by md-render
+local watching = false
+
+--- Set the groups up again whenever the colors they are made from change.
+--- `:hi clear`, which nearly every colorscheme starts with, also wipes the
+--- groups that are not links.
+local function watch_colors()
+  if watching then return end
+  watching = true
+  local group = vim.api.nvim_create_augroup("md_render_highlights", { clear = true })
+  -- After every other handler, which may still change the groups ours are
+  -- derived from.
+  local refresh = vim.schedule_wrap(function()
+    M.setup_highlights()
+    require("md-render.text_size").reset_sgr_cache()
+  end)
+  vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = refresh })
+  -- The built-in colors change with 'background' without a ColorScheme event.
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "background", callback = refresh })
+end
+
+--- Set up all highlight groups used by md-render, and keep them up to date
+--- with the colorscheme from then on.
 function M.setup_highlights()
+  watch_colors()
   -- Inline formatting fallbacks (many colorschemes define Bold but not Italic)
   vim.api.nvim_set_hl(0, "Bold", { bold = true, default = true })
   vim.api.nvim_set_hl(0, "Italic", { italic = true, default = true })
@@ -204,10 +244,10 @@ function M.setup_image_placeholder_highlight()
   local comment_hl = vim.api.nvim_get_hl(0, { name = "Comment", link = false })
   local fg = comment_hl.fg or 0x888888
   local bg = blend_color(fg, normal_bg, 0.12)
-  vim.api.nvim_set_hl(0, "MdRenderImagePlaceholder", { fg = fg, bg = bg, default = true })
+  set_derived("MdRenderImagePlaceholder", { fg = fg, bg = bg })
   -- The reason a download failed, on the same background
   local error_hl = vim.api.nvim_get_hl(0, { name = "DiagnosticError", link = false })
-  vim.api.nvim_set_hl(0, "MdRenderImageError", { fg = error_hl.fg or 0xdb4b4b, bg = bg, default = true })
+  set_derived("MdRenderImageError", { fg = error_hl.fg or 0xdb4b4b, bg = bg })
 end
 
 --- Set up inline code highlight group (MdRenderInlineCode).
@@ -223,9 +263,9 @@ function M.setup_inline_code_highlight()
   local bg = blend_color(tint, normal_bg, 0.3)
   local string_hl = vim.api.nvim_get_hl(0, { name = "String", link = false })
   if string_hl.fg then
-    vim.api.nvim_set_hl(0, "MdRenderInlineCode", { fg = string_hl.fg, bg = bg, default = true })
+    set_derived("MdRenderInlineCode", { fg = string_hl.fg, bg = bg })
   else
-    vim.api.nvim_set_hl(0, "MdRenderInlineCode", { bg = bg, default = true })
+    set_derived("MdRenderInlineCode", { bg = bg })
   end
 end
 
