@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.18.2](https://github.com/delphinus/md-render.nvim/compare/v3.18.1...v3.18.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **text-size:** do not leave a heading's background behind after a scroll ([#119](https://github.com/delphinus/md-render.nvim/issues/119)) ([afe1319](https://github.com/delphinus/md-render.nvim/commit/afe13199eb41e2d91bf4fddbe48e91ea918a0076))
+
 ## [3.18.1](https://github.com/delphinus/md-render.nvim/compare/v3.18.0...v3.18.1) (2026-12-28)
 
 
