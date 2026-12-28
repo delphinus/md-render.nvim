@@ -6,7 +6,7 @@
 # Only StyLua runs here. It downloads its own release binary, so the hook needs no
 # local toolchain and formats staged Lua files in place (honoring .stylua.toml).
 #
-# Luacheck is intentionally CI-only (.github/workflows/lint.yml): its distribution
+# Luacheck is intentionally not a hook (`make lint` and CI run it): its distribution
 # can't run cleanly on every local setup (e.g. the official language:lua hook fails
 # to build under Lua 5.5, and the Docker image is amd64-only). CI runs it on every
 # push / PR, which is enough to guard the lint gate.

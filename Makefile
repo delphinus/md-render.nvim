@@ -13,8 +13,9 @@ $(TEST_FILES):
 format:
 	stylua .
 
-# Local gate: formatting check. Luacheck runs in CI (.github/workflows/lint.yml).
+# Local gate: the same two checks as CI (.github/workflows/lint.yml).
 lint:
 	stylua --check .
+	luacheck .
 
 check: lint test
