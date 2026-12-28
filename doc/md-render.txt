@@ -52,6 +52,9 @@ Features: ~
 - `<picture>` support: the source for the current 'background' is shown, and
   the preview follows when the option changes.  Only `prefers-color-scheme` is
   evaluated; any other `<source>` condition falls back to the `<img>`
+- HTML tags inside a paragraph: `<picture>` may start in the middle of a line,
+  `<p>` and `<div>` start a new line there, and several `<img>` on one line are
+  all shown
 - Video (MP4, WebM, MOV, AVI, MKV, M4V) played as animated frames inline
 - Mermaid diagrams rendered as images inline
 - PlantUML diagrams rendered as images inline, by a local renderer or by a

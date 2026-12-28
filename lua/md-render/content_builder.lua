@@ -1586,6 +1586,7 @@ function ContentBuilder:render_document(lines, opts)
   local container_indents
   lines = expand_leading_tabs(lines)
   lines, container_indents = strip_container_indent(lines)
+  lines, src_indices = require("md-render.inline_html").normalize(lines, src_indices)
   lines, src_indices = preprocess_multiline_html(lines, src_indices)
   local src_breaks
   lines, src_indices, src_breaks = join_paragraph_continuations(lines, src_indices, container_indents)
@@ -3087,14 +3088,16 @@ function ContentBuilder:render_document(lines, opts)
           table.insert(img_entries, { alt = img_alt, path = img_path })
         elseif not current_alert_type then
           -- Multiple images on one line: ![alt](url) ![alt](url) ...
-          -- Also supports linked images: [![alt](img)](url) mixed in
+          -- Also supports linked images: [![alt](img)](url) mixed in, and <img> tags
           local remainder = img_line:gsub("^%s+", ""):gsub("%s+$", "")
-          if remainder:match "!%[" then
+          if remainder:match "!%[" or remainder:match "<img%s" then
             local tmp = remainder
             -- Strip linked images [![alt](img)](url)
             tmp = tmp:gsub("%[!%[.-%]%(.-%)]%(.-%)", "")
             -- Strip plain images ![alt](url)
             tmp = tmp:gsub("!%[.-%]%(.-%)", "")
+            -- Strip <img> tags
+            tmp = tmp:gsub("<img%s[^>]*>", "")
             -- If only whitespace remains, the line is composed entirely of images
             if tmp:match "^%s*$" then
               -- Read the images left to right, in the order they are written.
@@ -3110,8 +3113,16 @@ function ContentBuilder:render_document(lines, opts)
                 if not e then
                   _, e, alt, path = remainder:find("^!%[([^%]]-)%]%(([^)]-)%)", pos)
                 end
+                if not e then
+                  local img_tag
+                  _, e, img_tag = remainder:find("^(<img%s[^>]*>)", pos)
+                  if img_tag then
+                    path = img_tag:match '%ssrc="([^"]*)"' or img_tag:match "%ssrc='([^']*)'"
+                    alt = img_tag:match '%salt="([^"]*)"' or img_tag:match "%salt='([^']*)'"
+                  end
+                end
                 if e then
-                  table.insert(img_entries, { alt = alt, path = path })
+                  if path then table.insert(img_entries, { alt = alt, path = path }) end
                   pos = e + 1
                 else
                   pos = pos + 1
