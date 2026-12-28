@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.18.1](https://github.com/delphinus/md-render.nvim/compare/v3.18.0...v3.18.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep highlights in step with the colorscheme ([#117](https://github.com/delphinus/md-render.nvim/issues/117)) ([97f4ae2](https://github.com/delphinus/md-render.nvim/commit/97f4ae2aaa636d0c65680b352bc58690d29b420c))
+
 ## [3.18.0](https://github.com/delphinus/md-render.nvim/compare/v3.17.1...v3.18.0) (2026-12-28)
 
 
