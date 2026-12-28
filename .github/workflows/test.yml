@@ -12,7 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS runs only when started by hand, for now. Its runners are so
+        # scarce that jobs are cancelled after 15 minutes without having
+        # started, which held up every merge and release. Run `make test` on a
+        # Mac before opening a pull request. To bring it back, list both here
+        # and require the macOS checks on main again.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
         # v0.12.0 is the minimum this plugin claims to support and is not the
         # same as stable: `vim.tty.request` only appeared in 0.13, and a probe
         # that depended on it silently disabled scaled headings on every 0.12.
