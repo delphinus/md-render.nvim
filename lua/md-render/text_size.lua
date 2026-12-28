@@ -555,6 +555,7 @@ end
 ---@field last_layout string? screen positions of the previous paint
 ---@field last_drawn integer? how many placements the previous paint drew
 ---@field drawn table[]? placements at their last painted screen positions
+---@field erase_sgr string? the window's own colors, to erase `drawn` with
 ---@field owes_invalidate boolean? a write went out without clearing what it replaced
 ---@field last_event_at integer? loop time of the last repaint request
 
@@ -779,6 +780,51 @@ local function clear_cursorline(state)
   state.cursorline_key = nil
 end
 
+--- The SGR for a cell with nothing in it.
+---@param bg integer?
+---@return string
+local function background_sgr(bg)
+  if not bg then return "\x1b[0m" end
+  return string.format(
+    "\x1b[0;48;2;%d;%d;%dm",
+    bit.rshift(bg, 16),
+    bit.band(bit.rshift(bg, 8), 0xff),
+    bit.band(bg, 0xff)
+  )
+end
+
+--- The escapes that erase every row of the blocks in `drawn`.
+---
+--- Erasing the first row takes the whole multicell with it, but Kitty leaves
+--- the background on the rows below. Neovim has those down as blank lines, so
+--- when the next screen has a blank there too (an image is nothing but blank
+--- lines to it) it sends nothing, and a band in the heading's color stays
+--- behind. Those rows are therefore erased as well, and in the window's
+--- background, which is what Neovim believes is there.
+---@param drawn { p: MdRender.TextPlacement, row: integer, col: integer, icon_col: integer? }[]
+---@param sgr string
+---@return string
+local function erase_blocks(drawn, sgr)
+  local out = {}
+  local function erase(row, col, width)
+    table.insert(out, string.format("\x1b[%d;%dH\x1b[%dX", row, col, width))
+  end
+  for _, d in ipairs(drawn) do
+    -- Keep the unscaled icon separator on the first row intact.
+    erase(d.row, d.col, d.p.width)
+    if d.icon_col then erase(d.row, d.icon_col, d.p.scale) end
+    -- Below it the separator is ours too; see `write_runs`.
+    local left = d.icon_col or d.col
+    for row = d.row + 1, d.row + d.p.scale - 1 do
+      erase(row, left, d.col + d.p.width - left)
+    end
+  end
+  if #out == 0 then return "" end
+  return "\x1b7" .. sgr .. table.concat(out) .. "\x1b8"
+end
+
+M._erase_blocks = erase_blocks
+
 --- Write the runs for `drawn` where they currently sit.
 ---@param state MdRender.TextSizeState
 ---@param drawn { p: MdRender.TextPlacement, row: integer, col: integer, icon_col: integer? }[]
@@ -788,6 +834,7 @@ local function write_runs(state, drawn)
   extend_cursorline(state, drawn, cursor)
   if #drawn == 0 then return end
   local base_bg = window_bg(state.win)
+  state.erase_sgr = background_sgr(base_bg)
   local cursor_bg = hl_bg "CursorLine" or base_bg
   local out = {}
   for _, d in ipairs(drawn) do
@@ -1101,16 +1148,14 @@ local function ensure_redraw_notification()
       -- in Kitty. A cursorline repaint can therefore wrap into the next row.
       -- Erase the blocks before Neovim draws, using their previous positions
       -- because a scroll may already have changed screenpos(). on_end restores
-      -- them after the grid update. Keep the unscaled icon separator intact.
+      -- them after the grid update.
       local out = {}
       for _, st in pairs(active) do
-        for _, d in ipairs(st.drawn or {}) do
-          table.insert(out, string.format("\x1b[%d;%dH\x1b[%dX", d.row, d.col, d.p.width))
-          if d.icon_col then table.insert(out, string.format("\x1b[%d;%dH\x1b[%dX", d.row, d.icon_col, d.p.scale)) end
-        end
+        if st.drawn then table.insert(out, erase_blocks(st.drawn, st.erase_sgr or "\x1b[0m")) end
         st.drawn = nil
       end
-      if #out > 0 then vim.api.nvim_ui_send("\x1b7" .. table.concat(out) .. "\x1b8") end
+      local bytes = table.concat(out)
+      if bytes ~= "" then vim.api.nvim_ui_send(bytes) end
     end,
     on_end = function()
       if decoration_pending or not next(active) then return end

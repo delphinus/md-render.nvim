@@ -1124,5 +1124,24 @@ do
   end
 end
 
+-- Erasing a block covers every row of it, in the given background: Kitty leaves
+-- the heading's background on the rows below the first, and Neovim does not
+-- redraw them when it has a blank line there before and after.
+do
+  local with_icon = { p = { width = 18, scale = 2 }, row = 8, col = 6, icon_col = 3 }
+  assert_eq(
+    text_size._erase_blocks({ with_icon }, "<bg>"),
+    "\x1b7<bg>\x1b[8;6H\x1b[18X\x1b[8;3H\x1b[2X\x1b[9;3H\x1b[21X\x1b8",
+    "both rows, and the separator on the lower one"
+  )
+  local plain = { p = { width = 4, scale = 2 }, row = 1, col = 1 }
+  assert_eq(
+    text_size._erase_blocks({ plain }, "<bg>"),
+    "\x1b7<bg>\x1b[1;1H\x1b[4X\x1b[2;1H\x1b[4X\x1b8",
+    "without an icon"
+  )
+  assert_eq(text_size._erase_blocks({}, "<bg>"), "", "nothing drawn, nothing sent")
+end
+
 print(string.format("\ntext_size_test: %d passed, %d failed", pass_count, fail_count))
 if fail_count > 0 then os.exit(1) end
