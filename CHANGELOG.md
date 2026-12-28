@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.18.0](https://github.com/delphinus/md-render.nvim/compare/v3.17.1...v3.18.0) (2026-12-28)
+
+
+### Features
+
+* render HTML tags in the middle of a line ([#114](https://github.com/delphinus/md-render.nvim/issues/114)) ([289c106](https://github.com/delphinus/md-render.nvim/commit/289c106437d4a7c73de77c5e5656ee0b91c2d510))
+
 ## [3.17.1](https://github.com/delphinus/md-render.nvim/compare/v3.17.0...v3.17.1) (2026-12-28)
 
 
