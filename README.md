@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/1ec8f1fc-bcbd-4333-8751-0372ff1bd73a
 
 - Neovim 0.12 or later
 - For images and video: a terminal that supports the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), such as [WezTerm](https://wezfurlong.org/wezterm/), [Kitty](https://sw.kovidgoyal.net/kitty/), [Ghostty](https://ghostty.org/), or the Neovim GUI [ng](https://github.com/Shougo/ng) (with Neovim >= 0.13)
-- Optional: `ffmpeg` (video, animated GIF), [`mmdc`](https://github.com/mermaid-js/mermaid-cli) (Mermaid), `plantuml` (PlantUML), `curl` (web images), [budoux.lua](https://github.com/delphinus/budoux.lua) (CJK phrase breaking), [nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons) or [mini.icons](https://github.com/echasnovski/mini.icons) (icons). See `:help md-render-dependencies`
+- Optional: `ffmpeg` (video, animated GIF), [`mmdc`](https://github.com/mermaid-js/mermaid-cli) (Mermaid), `plantuml` (PlantUML), `curl` (web images), [budoux.lua](https://github.com/delphinus/budoux.lua) (CJK phrase breaking), [nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons) or [mini.icons](https://github.com/nvim-mini/mini.icons) (icons). See `:help md-render-dependencies`
 
 ## Installation
 

@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/1ec8f1fc-bcbd-4333-8751-0372ff1bd73a
 
 - Neovim 0.12 以降
 - 画像と動画には、[Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) に対応したターミナル ([WezTerm](https://wezfurlong.org/wezterm/)、[Kitty](https://sw.kovidgoyal.net/kitty/)、[Ghostty](https://ghostty.org/) など) か、Neovim の GUI の [ng](https://github.com/Shougo/ng) (Neovim 0.13 以降)
-- 任意: `ffmpeg` (動画・アニメーション GIF)、[`mmdc`](https://github.com/mermaid-js/mermaid-cli) (Mermaid)、`plantuml` (PlantUML)、`curl` (Web 上の画像)、[budoux.lua](https://github.com/delphinus/budoux.lua) (CJK の文節での折り返し)、[nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons) か [mini.icons](https://github.com/echasnovski/mini.icons) (アイコン)。詳しくは `:help md-render-dependencies`
+- 任意: `ffmpeg` (動画・アニメーション GIF)、[`mmdc`](https://github.com/mermaid-js/mermaid-cli) (Mermaid)、`plantuml` (PlantUML)、`curl` (Web 上の画像)、[budoux.lua](https://github.com/delphinus/budoux.lua) (CJK の文節での折り返し)、[nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons) か [mini.icons](https://github.com/nvim-mini/mini.icons) (アイコン)。詳しくは `:help md-render-dependencies`
 
 ## インストール
 
